@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Arfa Cut - Free Access</title>
+<!-- Monetag: apna zone script yahan paste karein (Monetag dashboard se) -->
+<script>/* MONETAG_SCRIPT_HERE */</script>
+<style>
+  body { margin:0; background:#1E0B36; color:#fff; font-family:system-ui,sans-serif; }
+  main { max-width:420px; margin:0 auto; padding:24px; }
+  h1 { font-size:22px; }
+  input, button { width:100%; box-sizing:border-box; padding:14px; border-radius:12px; font-size:16px; margin-top:10px; border:0; }
+  input { background:#2A124C; color:#fff; }
+  button { background:#FACC15; color:#1E0B36; font-weight:800; cursor:pointer; }
+  button:disabled { opacity:.5; }
+  .card { background:#2A124C; border-radius:16px; padding:16px; margin-top:16px; }
+  .msg { color:#FACC15; margin-top:12px; min-height:20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Arfa Cut - Free Access</h1>
+  <p>Apna 12-digit UID dalein. Har baar 4 steps complete karne par admin ke set time ke liye access milega.</p>
+
+  <div id="uidBox" class="card">
+    <input id="uid" inputmode="numeric" maxlength="12" placeholder="12-digit UID" />
+    <button id="saveUid">Continue</button>
+  </div>
+
+  <div id="stepBox" class="card" hidden>
+    <div id="progress"></div>
+    <button id="nextBtn">Next step</button>
+    <div id="timer" class="msg"></div>
+  </div>
+
+  <div id="msg" class="msg"></div>
+</main>
+
+<script type="module">
+const API = 'https://arfacut-worker.YOUR-SUBDOMAIN.workers.dev'
+const $ = (id) => document.getElementById(id)
+const say = (t) => ($('msg').textContent = t)
+let uid12 = localStorage.getItem('arfa-uid12') || ''
+let waiting = null
+
+const post = async (path, body) => {
+  const res = await fetch(API + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  return { ok: res.ok, status: res.status, data }
+}
+
+const adBlockOn = async () => {
+  try {
+    await fetch('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', { mode: 'no-cors' })
+    return false
+  } catch {
+    return true
+  }
+}
+
+async function refresh() {
+  const { ok, data } = await post('/api/ads/status', { uid12 })
+  if (!ok) return say('UID nahi mila. Sahi UID dalein.')
+  $('uidBox').hidden = true
+  $('stepBox').hidden = false
+  if (data.accessUntil && data.accessUntil > Date.now()) {
+    $('progress').textContent = 'Access active hai. Editor par ja sakte hain.'
+    $('nextBtn').disabled = true
+    return
+  }
+  $('progress').textContent = `Step ${data.step} / ${data.stepsRequired} · aaj ${data.usedToday} / ${data.dailyLimit} baar`
+  $('nextBtn').disabled = false
+}
+
+$('saveUid').onclick = async () => {
+  uid12 = $('uid').value.trim()
+  if (!/^\d{12}$/.test(uid12)) return say('UID 12 digit ka hona chahiye.')
+  localStorage.setItem('arfa-uid12', uid12)
+  await refresh()
+}
+
+$('nextBtn').onclick = async () => {
+  if (await adBlockOn()) return say('Ad blocker band karke page reload karein.')
+  const { ok, data } = await post('/api/ads/start', { uid12 })
+  if (!ok) return say(data.error === 'daily-limit' ? 'Aaj ki limit khatam.' : 'Error, dobara try karein.')
+  window.open('https://YOUR-MONETAG-LINK', '_blank')
+  waiting = Date.now()
+  $('nextBtn').disabled = true
+}
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !waiting) return
+  const left = 5000 - (Date.now() - waiting)
+  if (left > 0) {
+    $('timer').textContent = `${Math.ceil(left / 1000)} sec wait karein`
+    setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), left)
+    return
+  }
+  waiting = null
+  const { ok, data } = await post('/api/ads/confirm', { uid12 })
+  if (!ok) return say(data.error === 'too-soon' ? 'Thoda aur wait karein.' : 'Step confirm nahi hua.')
+  $('timer').textContent = ''
+  if (data.unlocked) say('Access unlock ho gaya! Editor par jayein.')
+  else say(`Step ${data.step} complete.`)
+  await refresh()
+})
+
+if (uid12) refresh()
+</script>
+</body>
+</html>
